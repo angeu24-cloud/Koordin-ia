@@ -7,8 +7,8 @@ Dimensionnement de bâtiments en **béton armé** à partir des plans d'architec
 |---|---|---|
 | **BAEL 91 mod. 99** | Béton armé | ✅ disponible |
 | **Eurocode 2** (NF EN 1992-1-1/NA) | Béton armé | ✅ disponible |
-| **CM66** | Charpente métallique | 🔜 phase 2 |
-| **Eurocode 3** | Charpente métallique | 🔜 phase 2 |
+| **Eurocode 3** (NF EN 1993-1-1, 1-8) | Charpente métallique : hangars et préaux à portiques | ✅ disponible |
+| **CM66** | Charpente métallique | 🔜 à venir |
 
 > ⚠️ Outil d'aide au pré-dimensionnement. Les résultats doivent être vérifiés et
 > visés par un ingénieur structure avant exécution.
@@ -412,6 +412,39 @@ Lecture des dessins d'architecte (Revit, ArchiCAD, AutoCAD) :
   sous chaque vue (« PLAN COTE RDC », « FACADE PRINCIPALE »…) ;
 - titre « PLAN … ETAGE » sans numéro : étage courant ; plusieurs versions d'un même plan : on retient
   celle rangée à côté des autres niveaux.
+
+## Charpente métallique (hangars, préaux)
+
+Hangar bardé ou préau ouvert à portiques à deux versants, en profilés laminés IPE / HEA (Eurocodes 0, 1 et 3) :
+
+```bash
+baticalc charpente --portee 20 --hauteur 6 --longueur 40 --pente 10 --debord 0.5 -o hangar
+baticalc charpente --portee 6 --hauteur 3.3 --longueur 10 --pente 20 --type preau --debord 0.75 --projet "Préau"
+baticalc charpente --portee 12 --hauteur 5 --longueur 30 --pieds articules --acier S275 --vent 30
+```
+
+- **Charges** : couverture (`--couverture`, défaut bac acier 0,12 kN/m²), charges suspendues (`--divers`),
+  poids propre réel des pannes et des barres, entretien de toiture catégorie H (`--entretien`, ψ0 = 0 : ne
+  se cumule pas au vent). **Vent EC1** : qp(z) au faîtage selon `--vent` (vb, défaut 28 m/s, à confirmer :
+  pas d'annexe nationale ivoirienne) et `--terrain` ; bâtiment fermé : cpe des versants et des long-pans,
+  cpi +0,2 / −0,3, vent sur pignon ; préau : coefficients nets de toiture isolée (pression, soulèvement,
+  dissymétrique).
+- **Analyse du portique** : méthode des déplacements (barres découpées), défaut d'aplomb φ·V, facteur
+  critique αcr par analyse de stabilité linéaire (rigidité géométrique), amplification des moments si
+  3 ≤ αcr < 10 ; combinaisons ELU et ELS.
+- **Vérifications EC3** des poteaux et traverses : classe, section (N + M + V), flambement, déversement
+  (Mcr, C1 du diagramme), interaction (6.61) / (6.62) annexe B, flèche L/200, déplacement en tête h/150.
+  La paire poteau / traverse **la plus légère** est choisie parmi IPE 80 à 600 et HEA 100 à 500 (ou imposée :
+  `--poteau`, `--traverse`, `--famille-poteau`).
+- **Pannes** (flexion déviée, liernes, soulèvement avec déversement), **stabilité longitudinale** :
+  croix de Saint-André en ronds (poutre au vent + palées) ou poteaux encastrés en console pour un préau,
+  **pieds de poteaux** : platine, tiges d'ancrage (4.6 / 8.8, 2 ou 3 par côté), bêche, réactions par
+  combinaison pour le calcul des massifs.
+- **Sorties** : `note_charpente.html`, `charpente.json`, plans A3 (`plans/plans_charpente.pdf` + 2 DXF :
+  portique type coté avec détail de pied de poteau ; vue en plan de la toiture avec files, pannes, liernes,
+  contreventement et nomenclature), **métré** (kg par repère, kg/m², bac acier, peinture, tiges).
+- Cas de référence : le préau 6 × 10 m de Grand-Lahou, calculé à la main, est retrouvé par le programme
+  (HEA 140 / IPE 140 / pannes IPE 120, moment au genou à moins de 5 %) — `tests/test_charpente.py`.
 
 ## Murs de soutènement
 

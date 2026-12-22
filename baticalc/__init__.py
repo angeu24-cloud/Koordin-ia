@@ -1,6 +1,6 @@
 """BatiCalc — dimensionnement de bâtiments en béton armé à partir de plans DWG/DXF/PDF.
 
-Règlements : BAEL 91 mod. 99, Eurocode 2 (CM66 / Eurocode 3 prévus).
+Règlements : BAEL 91 mod. 99, Eurocode 2 ; charpente métallique Eurocode 3 (CM66 prévu).
 """
 __version__ = "0.1.0"
 

@@ -166,6 +166,42 @@ def apply_config(args, parser: argparse.ArgumentParser, raw: list[str]) -> None:
         args.sortie = str(path.parent / "resultats")
 
 
+def cmd_charpente(args) -> int:
+    from dataclasses import asdict
+
+    from .acier.portique import Hangar, calculer
+    from .acier.sorties import note_html, plans
+
+    out = Path(args.sortie)
+    out.mkdir(parents=True, exist_ok=True)
+    h = Hangar(portee=args.portee, hauteur=args.hauteur, longueur=args.longueur, pente=args.pente,
+               entraxe=args.entraxe, type=args.type, debord=args.debord, pieds=args.pieds, acier=args.acier,
+               famille_poteau=args.famille_poteau, poteau=args.poteau, traverse=args.traverse, panne=args.panne,
+               g_couverture=args.couverture, g_divers=args.divers, q_toiture=args.entretien, vb=args.vent,
+               terrain=args.terrain, entraxe_pannes=args.entraxe_pannes, liernes=args.liernes,
+               stabilite_long=args.stabilite)
+    r = calculer(h)
+    (out / "charpente.json").write_text(json.dumps(asdict(r), ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "note_charpente.html").write_text(note_html(r, args.projet or ""), encoding="utf-8")
+    po, pa, pi, mt = r.portique, r.pannes, r.pieds, r.metre
+    print(f"{'Préau' if h.type == 'preau' else 'Hangar'} {h.portee:g} × {h.longueur:g} m, h = {h.hauteur:g} m, pente {h.pente:g} % "
+          f"— {mt['n_portiques']} portiques à {mt['entraxe_m']:.2f} m, qp = {r.vent['qp']:.3f} kN/m²")
+    print(f"  Poteaux {po['poteau']['profil']} (taux {po['poteau']['ratio']:.2f}) · traverses {po['traverse']['profil']} "
+          f"(taux {po['traverse']['ratio']:.2f}) · αcr = {po['alpha_cr']:.1f} · flèche {po['fleche_mm']:.0f}/{po['fleche_lim_mm']:.0f} mm "
+          f"· tête {po['deplacement_mm']:.0f}/{po['deplacement_lim_mm']:.0f} mm")
+    print(f"  Pannes {pa['profil']} e = {pa['entraxe_m']:.2f} m (taux {pa['ratio']:.2f}) · pieds : platine {pi['platine']}, {pi['tiges'].split(',')[0]}")
+    cv = r.contreventement
+    print("  Stabilité longitudinale : " + (f"poteaux encastrés (taux {cv['ratio']:.2f})" if cv["systeme"] == "encastrement" else
+          f"poutre au vent {cv['poutre_au_vent']['rond']}, palées {cv['palees']['rond']}"))
+    print(f"  Métré : {mt['total_kg']:.0f} kg d'acier ({mt['ratio_kg_m2']:.1f} kg/m²), bac acier {mt['couverture_bac_m2']:.0f} m²")
+    for n in r.notes:
+        print("•", n)
+    pl = plans(r, out / "plans", {"projet": args.projet} if args.projet else None)
+    print("Toutes les vérifications sont satisfaites." if r.ok else "ATTENTION : vérifications non satisfaites.")
+    print(f"Fichiers : {out / 'note_charpente.html'}, {pl['pdf']} (+ 2 planches DXF), {out / 'charpente.json'}")
+    return 0 if r.ok else 1
+
+
 def cmd_soutenement(args) -> int:
     from dataclasses import asdict
 
@@ -814,6 +850,33 @@ def main(argv: list[str] | None = None) -> int:
     gt.add_argument("--vierge", action="store_true", help="Créer un geotech.json à remplir à la main")
     gt.add_argument("-o", "--sortie", default=".", help="Dossier où écrire geotech.json")
     gt.set_defaults(func=cmd_geotech)
+
+    ch = sub.add_parser("charpente", help="Dimensionner un hangar ou un préau en charpente métallique (Eurocode 3)")
+    ch.add_argument("--portee", type=float, required=True, help="Portée entre axes des poteaux (m)")
+    ch.add_argument("--hauteur", type=float, required=True, help="Hauteur des poteaux (m)")
+    ch.add_argument("--longueur", type=float, required=True, help="Longueur du bâtiment (m)")
+    ch.add_argument("--pente", type=float, default=10.0, help="Pente des versants (%%, défaut 10)")
+    ch.add_argument("--entraxe", type=float, default=5.0, help="Écartement maximal des portiques (m, défaut 5)")
+    ch.add_argument("--type", choices=["ferme", "preau"], default="ferme", help="Bâtiment fermé (bardé) ou préau ouvert")
+    ch.add_argument("--debord", type=float, default=0.0, help="Débord de toiture de chaque côté (m)")
+    ch.add_argument("--pieds", choices=["encastres", "articules"], default="encastres")
+    ch.add_argument("--acier", choices=["S235", "S275", "S355"], default="S235")
+    ch.add_argument("--famille-poteau", choices=["HEA", "IPE"], help="Famille des poteaux (défaut : la plus légère)")
+    ch.add_argument("--poteau", help="Profilé de poteau imposé, ex. « HEA 200 »")
+    ch.add_argument("--traverse", help="Profilé de traverse imposé, ex. « IPE 300 »")
+    ch.add_argument("--panne", help="Profilé de panne imposé, ex. « IPE 140 »")
+    ch.add_argument("--couverture", type=float, default=0.12, help="Poids de la couverture (kN/m², défaut 0,12 bac acier)")
+    ch.add_argument("--divers", type=float, default=0.0, help="Charges suspendues : faux plafond, luminaires… (kN/m²)")
+    ch.add_argument("--entretien", type=float, default=0.40, help="Charge d'entretien de toiture (kN/m², défaut 0,40)")
+    ch.add_argument("--vent", type=float, default=28.0, help="Vitesse de référence du vent vb (m/s, défaut 28)")
+    ch.add_argument("--terrain", choices=["0", "I", "II", "IIIa", "III", "IIIb", "IV"], default="II")
+    ch.add_argument("--entraxe-pannes", type=float, default=1.5, help="Entraxe maximal des pannes (m, défaut 1,5)")
+    ch.add_argument("--liernes", type=int, default=1, help="Liernes par travée de panne (défaut 1)")
+    ch.add_argument("--stabilite", choices=["croix", "encastrement"], help="Stabilité longitudinale (défaut : croix, "
+                    "ou poteaux encastrés pour un préau)")
+    ch.add_argument("--projet", help="Nom du projet (note et cartouche)")
+    ch.add_argument("-o", "--sortie", default="charpente", help="Dossier de sortie")
+    ch.set_defaults(func=cmd_charpente)
 
     so = sub.add_parser("soutenement", help="Dimensionner un mur de soutènement : cantilever en béton armé ou mur poids en maçonnerie")
     so.add_argument("--type", choices=["cantilever", "poids"], default="cantilever",
